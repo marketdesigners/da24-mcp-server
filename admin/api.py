@@ -16,6 +16,8 @@ def _verify_admin(x_admin_secret: str | None) -> None:
 
 class CreateKeyRequest(BaseModel):
     name: str
+    mda: int | None = None  # 접수 유입 매체(agent.idx * 7). 없으면 _BLANK
+    is_test: bool = False  # True면 접수를 da24로 보내지 않음(심사·연동 테스트용)
 
 class PatchKeyRequest(BaseModel):
     is_active: bool
@@ -27,7 +29,7 @@ def create_key(body: CreateKeyRequest, x_admin_secret: str | None = Header(defau
     conn = get_connection()
     try:
         repo = ApiKeyRepository(conn)
-        result = repo.create_key(body.name)
+        result = repo.create_key(body.name, body.mda, body.is_test)
         logger.info("API key created for: %s", body.name)
         return result
     finally:
