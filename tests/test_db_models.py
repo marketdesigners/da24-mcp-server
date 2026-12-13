@@ -12,13 +12,15 @@ def mock_conn():
 def test_get_active_key_returns_key(mock_conn):
     repo = ApiKeyRepository(mock_conn)
     cursor = mock_conn.cursor.return_value.__enter__.return_value
-    cursor.fetchone.return_value = ("test-key", "Test Service", 1, 5)
+    cursor.fetchone.return_value = ("test-key", "Test Service", 1, 5, 533330, 1)
 
     result = repo.get_active_key("test-key")
 
     assert result is not None
     assert result["key"] == "test-key"
     assert result["name"] == "Test Service"
+    assert result["mda"] == 533330
+    assert result["is_test"] is True
 
 def test_get_active_key_returns_none_for_missing(mock_conn):
     repo = ApiKeyRepository(mock_conn)
