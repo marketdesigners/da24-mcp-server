@@ -12,11 +12,40 @@ def test_build_payload_basic():
         moving_date="2026-04-01",
     )
     assert payload["name"] == "홍길동"
-    assert payload["tel"] == "010-1234-5678"
-    assert payload["moving_type"] == "가정이사"
+    assert (payload["phone1"], payload["phone2"], payload["phone3"]) == ("010", "1234", "5678")
+    assert payload["moving_type"] == "가정"
     assert payload["moving_date"] == "2026-04-01"
-    assert payload["agent_id"] == "mcp"
+    assert payload["agent_id"] == ""
     assert payload["is_moving_date_undecided"] is False
+
+def test_build_payload_agent_id_is_key_mda():
+    payload = build_da24_payload(
+        name="홍길동", tel="010-1234-5678", moving_type="가정이사",
+        moving_date="2026-04-01", mda=533330,
+    )
+    assert payload["agent_id"] == "533330"
+
+
+@pytest.mark.asyncio
+async def test_handle_create_inquiry_test_key_skips_da24():
+    mock_repo = MagicMock()
+    mock_repo.get_active_key.return_value = {"key": "k", "name": "Muse 심사", "mda": 533330, "is_test": True}
+
+    with patch("tools.inquiry.get_connection", return_value=MagicMock()), \
+         patch("tools.inquiry.release_connection"), \
+         patch("tools.inquiry.ApiKeyRepository", return_value=mock_repo), \
+         patch("tools.inquiry.httpx.AsyncClient") as mock_client_cls:
+        result = await handle_create_inquiry(
+            api_key="test-key", name="홍길동", tel="010-1234-5678",
+            moving_type="가정이사", moving_date="2026-04-01",
+            sido="서울", gugun="강남구", sido2="경기", gugun2="성남시",
+        )
+
+    data = json.loads(result)
+    assert data == {"success": True, "inquiry_id": "TEST", "test": True}
+    mock_client_cls.assert_not_called()
+    mock_repo.update_usage.assert_not_called()
+
 
 def test_build_payload_undecided_date():
     payload = build_da24_payload(
