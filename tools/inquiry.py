@@ -8,6 +8,24 @@ from db.models import ApiKeyRepository
 logger = logging.getLogger(__name__)
 
 
+MOVING_TYPE_MAP = {
+    "가정이사": "가정",
+    "원룸이사": "원룸",
+    "사무실이사": "사무실",
+    "보관이사": "가정",
+    "용달이사": "원룸",
+}
+
+
+def split_tel(tel: str) -> tuple[str, str, str]:
+    parts = tel.replace("-", "").replace(" ", "")
+    if len(parts) == 11:  # 010-XXXX-XXXX
+        return parts[0:3], parts[3:7], parts[7:11]
+    elif len(parts) == 10:  # 02-XXXX-XXXX
+        return parts[0:2], parts[2:6], parts[6:10]
+    return parts, "", ""
+
+
 def build_da24_payload(
     name: str,
     tel: str,
@@ -20,12 +38,17 @@ def build_da24_payload(
     email: str = "",
     memo: str = "",
     mkt_agree: bool = False,
+    mda: int | None = None,
 ) -> dict:
     is_undecided = moving_date == "undecided"
+    mapped_moving_type = MOVING_TYPE_MAP.get(moving_type, moving_type)
+    phone1, phone2, phone3 = split_tel(tel)
     return {
         "name": name,
-        "tel": tel,
-        "moving_type": moving_type,
+        "phone1": phone1,
+        "phone2": phone2,
+        "phone3": phone3,
+        "moving_type": mapped_moving_type,
         "moving_date": "" if is_undecided else moving_date,
         "is_moving_date_undecided": is_undecided,
         "sido": sido or "",
@@ -35,7 +58,8 @@ def build_da24_payload(
         "email": email or "",
         "memo": memo or "",
         "mkt_agree": mkt_agree,
-        "agent_id": "mcp",
+        # da24는 mda(agent.idx * 7) 숫자만 해석한다. 문자열이면 _BLANK로 저장됨
+        "agent_id": str(mda) if mda else "",
     }
 
 
@@ -70,12 +94,15 @@ async def handle_create_inquiry(
         logger.error("Invalid API key attempt: %s...", api_key[:8] if api_key else "")
         return json.dumps({"success": False, "error": "Invalid or inactive API key"})
 
-    # 2. da24 API 호출
+    # 3. da24 API 호출 (테스트 키는 실제 접수 없이 성공 응답만)
     payload = build_da24_payload(
         name=name, tel=tel, moving_type=moving_type, moving_date=moving_date,
         sido=sido, gugun=gugun, sido2=sido2, gugun2=gugun2,
-        email=email, memo=memo, mkt_agree=mkt_agree,
+        email=email, memo=memo, mkt_agree=mkt_agree, mda=key_info.get("mda"),
     )
+    if key_info.get("is_test"):
+        logger.info("Test inquiry (not sent) by %s", key_info["name"])
+        return json.dumps({"success": True, "inquiry_id": "TEST", "test": True})
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(
