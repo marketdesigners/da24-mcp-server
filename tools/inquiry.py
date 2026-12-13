@@ -38,6 +38,7 @@ def build_da24_payload(
     email: str = "",
     memo: str = "",
     mkt_agree: bool = False,
+    mda: int | None = None,
 ) -> dict:
     is_undecided = moving_date == "undecided"
     mapped_moving_type = MOVING_TYPE_MAP.get(moving_type, moving_type)
@@ -57,7 +58,8 @@ def build_da24_payload(
         "email": email or "",
         "memo": memo or "",
         "mkt_agree": mkt_agree,
-        "agent_id": "mcp",
+        # da24는 mda(agent.idx * 7) 숫자만 해석한다. 문자열이면 _BLANK로 저장됨
+        "agent_id": str(mda) if mda else "",
     }
 
 
@@ -92,12 +94,15 @@ async def handle_create_inquiry(
         logger.error("Invalid API key attempt: %s...", api_key[:8] if api_key else "")
         return json.dumps({"success": False, "error": "Invalid or inactive API key"})
 
-    # 2. da24 API 호출
+    # 3. da24 API 호출 (테스트 키는 실제 접수 없이 성공 응답만)
     payload = build_da24_payload(
         name=name, tel=tel, moving_type=moving_type, moving_date=moving_date,
         sido=sido, gugun=gugun, sido2=sido2, gugun2=gugun2,
-        email=email, memo=memo, mkt_agree=mkt_agree,
+        email=email, memo=memo, mkt_agree=mkt_agree, mda=key_info.get("mda"),
     )
+    if key_info.get("is_test"):
+        logger.info("Test inquiry (not sent) by %s", key_info["name"])
+        return json.dumps({"success": True, "inquiry_id": "TEST", "test": True})
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(
